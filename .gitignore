@@ -1,7 +1,7 @@
-# 个人资料：规划、论文 PDF、学习记录，只留在本地
+# Personal material: plans, paper PDFs, study notes (kept local only)
 private/
 
-# 密钥
+# Secrets
 .env
 
 # Python
@@ -10,7 +10,7 @@ __pycache__/
 .venv/
 venv/
 
-# 数据、权重和运行结果
+# Data, weights and run outputs
 data/
 checkpoints/
 weights/
@@ -19,5 +19,5 @@ outputs/
 *.pth
 *.safetensors
 
-# 系统文件
+# OS files
 .DS_Store
