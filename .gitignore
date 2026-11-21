@@ -1,0 +1,23 @@
+# 个人资料：规划、论文 PDF、学习记录，只留在本地
+private/
+
+# 密钥
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# 数据、权重和运行结果
+data/
+checkpoints/
+weights/
+outputs/
+*.pt
+*.pth
+*.safetensors
+
+# 系统文件
+.DS_Store
