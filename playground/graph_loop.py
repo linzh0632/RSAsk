@@ -8,9 +8,8 @@ from typing_extensions import Annotated
 # from langchain.agents import create_agent
 from langchain.chat_models import init_chat_model
 from langgraph.graph import StateGraph, START, END
-from langgraph.graph import MessageState
+from langgraph.graph import MessagesState
 from langgraph.checkpoint.memory import InMemorySaver
-from langgraph.store.memory import InMemoryStore
 from toy_tools import get_sum, get_area
 
 load_dotenv()
@@ -30,7 +29,7 @@ model_with_tools = model.bind_tools(tools)
 #     messages: Annotated[list[AnyMessage], operator.add]
 #     llm_calls: int
 
-class MessageState(MessageState):
+class State(MessagesState):
     llm_calls: Annotated[int, operator.add]
 
 def llm_call(state:dict):
@@ -39,7 +38,7 @@ def llm_call(state:dict):
         "messages": [
             model_with_tools.invoke(state["messages"])
         ],
-        "llm_calls":state.get('llm_calls', 0) + 1
+        "llm_calls": 1
     }
 
 def should_continue(state:dict):
@@ -66,31 +65,35 @@ def tool_node(state:dict):
         results.append(ToolMessage(content=str(tool_result), tool_call_id=tool_call["id"]))
     return {
         "messages": results,
-        "llm_calls": state.get('llm_calls', 0)
     }
 
-store = InMemoryStore()
-checkpointer = InMemorySaver()
+def build_graph():
+    '''build and compile the graph; every call gets its own in-memory checkpointer.'''
+    graph = (
+        StateGraph(State)
+        .add_node("llm_call", llm_call)
+        .add_node("tool_node", tool_node)
+        .add_edge(START, "llm_call")
+        .add_conditional_edges("llm_call", should_continue, {"tool_node": "tool_node", END: END})
+        .add_edge("tool_node", "llm_call")
+        .compile(checkpointer=InMemorySaver())
+    )
+    return graph
 
-graph = (
-    StateGraph(MessageState)
-    .add_node("llm_call", llm_call)
-    .add_node("tool_node", tool_node)
-    .add_edge(START, "llm_call")
-    .add_conditional_edges("llm_call", should_continue, {"tool_node": "tool_node", END: END})
-    .add_edge("tool_node", "llm_call")
-    .compile(checkpointer=checkpointer, store=store)
-)
-print(graph.get_graph().draw_mermaid())
 
-message=[{"role": "user", "content": "框 [0,0,10,20] 和 [5,5,15,15] 的总面积是多少？"}]
-# result = graph.invoke({"messages": message, "llm_calls": 0},config={"recursion_limit": 10,"configurable":{"thread_id":"my_test_thread_1"}})
-# print(result["messages"][-1].content)
-# result11 = graph.invoke({"messages": [{"role": "user", "content": "那第一个框呢？"}], "llm_calls": 0},config={"recursion_limit": 10,"configurable":{"thread_id":"my_test_thread_2"}})
-# print(result11["messages"][-1].content)
+if __name__ == "__main__":
+    graph = build_graph()
+    print(graph.get_graph().draw_mermaid())
 
-for chuck in graph.stream({"messages": message, "llm_calls": 0},config={"recursion_limit": 4,"configurable":{"thread_id":"my_test_thread_1"}},stream_mode="updates"):
-    print(chuck)
+    message=[{"role": "user", "content": "框 [0,0,10,20] 和 [5,5,15,15] 的总面积是多少？"}]
+    result = graph.invoke({"messages": message},config={"recursion_limit": 10,"configurable":{"thread_id":"my_test_thread_1"}})
+    print(result["messages"][-1].content)
+    result11 = graph.invoke({"messages": [{"role": "user", "content": "那第一个框呢？"}]},config={"recursion_limit": 10,"configurable":{"thread_id":"my_test_thread_1"}})
+    print(result11["messages"][-1].content)
+    print(f"llm_calls: {result['llm_calls']}, {result11['llm_calls']}")
+
+    # for chuck in graph.stream({"messages": message, "llm_calls": 0},config={"recursion_limit": 4,"configurable":{"thread_id":"my_test_thread_1"}},stream_mode="updates"):
+    #     print(chuck)
 
 
 

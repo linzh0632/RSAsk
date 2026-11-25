@@ -1,5 +1,6 @@
 
 import os
+from dotenv import load_dotenv
 from langchain.tools import tool
 from langchain.messages import AnyMessage, ToolMessage, HumanMessage, AIMessage
 from langchain.agents import create_agent
@@ -10,12 +11,13 @@ from typing import Literal
 from typing_extensions import Annotated, TypedDict
 import operator
 
+load_dotenv()
 
 model = init_chat_model(
     model="deepseek-flash",
     model_provider="deepseek",
     api_key=os.environ.get("OPENAI_API_KEY"),
-    api_base=os.environ.get("OPENAI_API_BASE"),
+    api_base=os.environ.get("OPENAI_BASE_URL"),
     extra_body={"thinking":{"type":"disabled"}})
 
 #define the tools
