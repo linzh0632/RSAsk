@@ -59,9 +59,11 @@ if __name__ == "__main__":
                 version="v2",
             )
             for chunk in aichunk:
+                print(f"Received chunk: {chunk}")
                 for node_name, state in chunk["data"].items():
                     if node_name == "llm_call":
                         aimsg = state["messages"][-1]
+                        print(f"LLM message: {aimsg}")
                         reasoning_content = aimsg.additional_kwargs.get(
                             "reasoning_content"
                         )

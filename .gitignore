@@ -1,5 +1,6 @@
 # Personal material: plans, paper PDFs, study notes (kept local only)
 private/
+.archify
 
 # Secrets
 .env
