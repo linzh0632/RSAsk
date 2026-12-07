@@ -4,4 +4,5 @@ langgraph
 langchain
 langchain-deepseek
 fastapi[standard]
+httpx
 pytest
