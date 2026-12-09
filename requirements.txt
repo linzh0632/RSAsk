@@ -6,3 +6,8 @@ langchain-deepseek
 fastapi[standard]
 httpx
 pytest
+mcp>=1.24,<2
+langchain-mcp-adapters
+pillow
+numpy
+pycocotools
