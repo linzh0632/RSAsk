@@ -1,8 +1,9 @@
-"""The RSAsk tool server: four MCP tools over the SAM 3 service, the vision model and the store.
+"""The RSAsk tool server: five MCP tools over the SAM 3 and RemoteSAM services, the
+vision model and the store.
 
-The agent starts it as a stdio subprocess with `python -m tools.server`. The tools are defined
-inside build_server and get everything from outside through Deps, so the tests can pass a fake
-SAM 3 service and a fake vision model.
+The agent starts it as a stdio subprocess with `python -m tools.server`. The tools are
+defined inside build_server and get everything from outside through Deps, so the tests
+can pass fake model services and a fake vision model.
 """
 
 import asyncio
@@ -22,8 +23,9 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
+from services.remotesam.schemas import MAX_TOKENS, GroundRequest, GroundResponse
 from services.sam3.schemas import DetectRequest, DetectResponse
 from tools.categories import (
     MEANING,
@@ -47,11 +49,22 @@ ImageId = Annotated[
 ]
 ResultId = Annotated[
     str,
-    Field(description="result_id returned by detect_objects, such as det_1a2b3c4d."),
+    Field(
+        description="result_id returned by detect_objects or ground_object, such as "
+        "det_1a2b3c4d or gnd_5e6f7a8b."
+    ),
 ]
 CategoryName = Annotated[
     str,
     Field(description="What to find: a Chinese or English name, such as 船 or ship."),
+]
+Description = Annotated[
+    str,
+    Field(
+        min_length=1,
+        description="One short English sentence that singles out the target, such as "
+        "'the airplane on the far left'.",
+    ),
 ]
 Question = Annotated[
     str,
@@ -66,12 +79,12 @@ Gsd = Annotated[
     Field(gt=0, description="Meters per pixel, only if the user gave it; never guess."),
 ]
 
-# Step 6 adds a sentence here: for the one object a description points to,
-# such as "the westernmost tennis court", use ground_object.
 DETECT_INTRO = """Find every object of one category in an image: count them and give a box for each.
 
-Use it for "how many X", "is there any X", "where are the X". For the scene type or large
-facilities (airport, golf course, train station, toll station), use ask_image.
+Use it for "how many X", "is there any X", "where are the X". For one object that a
+description singles out, such as "the airplane on the far left", use ground_object.
+For the scene type or large facilities (airport, golf course, train station, toll
+station), use ask_image.
 
 category: a Chinese or English name. Verified categories, and how far to trust them:
 """
@@ -107,6 +120,22 @@ class DetectSummary(BaseModel):
     image_width: int
     image_height: int
     objects: list[DetectedObject] = Field(description="Highest score first.")
+    note: str
+
+
+class GroundedRegion(BaseModel):
+    index: int
+    box: tuple[int, int, int, int] = Field(description="[x_min, y_min, x_max, y_max]")
+    score: float
+
+
+class GroundSummary(BaseModel):
+    result_id: str
+    description: str
+    found: bool
+    image_width: int
+    image_height: int
+    regions: list[GroundedRegion] = Field(description="Best match first.")
     note: str
 
 
@@ -148,7 +177,7 @@ class Deps:
 
     store: Store
     sam3: httpx.AsyncClient
-    remotesam: httpx.AsyncClient  # used from step 6 on, by ground_object
+    remotesam: httpx.AsyncClient  # for ground_object
     vision: BaseChatModel  # DeepSeek with image input, for ask_image
 
 
@@ -203,6 +232,63 @@ def build_server(deps: Deps) -> FastMCP:
         return summarize(result_id, entry, response, instances)
 
     @mcp.tool()
+    async def ground_object(
+        image_id: ImageId, description: Description
+    ) -> GroundSummary:
+        """Find the one object or area that a description singles out, such as "the
+        airplane on the far left" or "the white ship next to the bridge", and give its
+        box.
+
+        Use it when the user points to one particular thing by its position, color or
+        neighbors. To count, or to find every object of a category, use detect_objects;
+        to compare sizes or distances, use detect_objects and then box_geometry.
+
+        description: one short English sentence, at most about 15 words, that names
+        the object and what singles it out. Translate Chinese first, and say where it
+        is with left, right, top and bottom.
+
+        Returns result_id (pass it to box_geometry or draw_overlay), found, and the
+        matching regions with index, box [x_min, y_min, x_max, y_max] in pixels and
+        score, best match first.
+        """
+        image = image_path(deps.store, image_id).read_bytes()
+        try:  # the service's own rules, checked here before the image is uploaded
+            request = GroundRequest(
+                image=base64.b64encode(image).decode("ascii"), sentence=description
+            )
+        except ValidationError as error:
+            problems = "; ".join(
+                problem["msg"].removeprefix("Value error, ")
+                for problem in error.errors()
+            )
+            raise ToolError(f"cannot use this description: {problems}") from error
+        data = await post_json(
+            deps.remotesam, "RemoteSAM", "/ground", request.model_dump()
+        )
+        response = GroundResponse.model_validate(data)
+        # Stored like a detection, so box_geometry and draw_overlay work on it as well.
+        instances = [
+            {
+                "box": list(region.box),
+                "score": region.score,
+                "mask": region.mask.model_dump(),
+            }
+            for region in response.regions
+        ]
+        result_id = deps.store.add_result(
+            "gnd",
+            {
+                "image_id": image_id,
+                "description": response.sentence,
+                "tokens": response.tokens,
+                "width": response.width,
+                "height": response.height,
+                "instances": instances,
+            },
+        )
+        return summarize_grounding(result_id, response)
+
+    @mcp.tool()
     async def ask_image(image_id: ImageId, question: Question) -> str:
         """Ask the vision model one question about an image; returns its text answer.
 
@@ -220,8 +306,9 @@ def build_server(deps: Deps) -> FastMCP:
     async def box_geometry(
         result_id: ResultId, indices: Indices = None, gsd: Gsd = None
     ) -> GeometryReport:
-        """Measure objects from one detection result: their areas, the total area, the
-        largest one, the nearest and the farthest pair, and the distances between them.
+        """Measure objects from one detect_objects or ground_object result: their areas,
+        the total area, the largest one, the nearest and the farthest pair, and the
+        distances between them.
 
         Use it for "how big", "how far apart", "which is the largest", "which two are
         farthest apart". It reads the stored result, so it never detects again.
@@ -240,8 +327,8 @@ def build_server(deps: Deps) -> FastMCP:
     async def draw_overlay(
         result_id: ResultId, indices: Indices = None
     ) -> OverlayResult:
-        """Draw the masks, boxes and index numbers of objects from one detection result
-        on the image and save it as a PNG.
+        """Draw the masks, boxes and index numbers of objects from one detect_objects or
+        ground_object result on the image and save it as a PNG.
 
         Use it when the user wants to see the objects. Returns overlay_id and the file
         path; give the user the path.
@@ -298,6 +385,44 @@ def summarize(
     )
 
 
+def summarize_grounding(result_id: str, response: GroundResponse) -> GroundSummary:
+    """The short answer for the model: boxes and scores, no masks."""
+    regions = [
+        GroundedRegion(
+            index=index,
+            box=tuple(round(value) for value in region.box),
+            score=round(region.score, 2),
+        )
+        for index, region in enumerate(response.regions[:MAX_RETURNED])
+    ]
+    count = len(response.regions)
+    if count == 0:
+        note = (
+            "Nothing matches the description. That does not prove it is absent; "
+            "for a whole category, try detect_objects."
+        )
+    elif count == 1:
+        note = "One region matches."
+    else:
+        note = f"Region 0 matches best; the other {count - 1} matched less well."
+        if count > MAX_RETURNED:
+            note += f" Listed the best {MAX_RETURNED}."
+    if response.truncated:
+        note += (
+            f" The description is {response.tokens} tokens long, and RemoteSAM read "
+            f"only the first {MAX_TOKENS}; if the result looks wrong, shorten it."
+        )
+    return GroundSummary(
+        result_id=result_id,
+        description=response.sentence,
+        found=count > 0,
+        image_width=response.width,
+        image_height=response.height,
+        regions=regions,
+        note=note,
+    )
+
+
 def image_path(store: Store, image_id: str) -> Path:
     """The stored image; a bad id becomes an error that says where ids come from."""
     try:
@@ -313,7 +438,7 @@ def load_result(store: Store, result_id: str) -> dict:
         return store.result(result_id)
     except NotFound as error:
         raise ToolError(
-            f"{error}; use a result_id returned by detect_objects"
+            f"{error}; use a result_id returned by detect_objects or ground_object"
         ) from error
 
 

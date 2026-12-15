@@ -1,4 +1,5 @@
-"""The tool server in memory, with a fake SAM 3 service and a fake vision model.
+"""The tool server in memory, with fake SAM 3 and RemoteSAM services and a fake vision
+model.
 
 These tests check the wiring between the tools: ids passed along, errors the model can act
 on. The geometry, the store and the category table have their own tests.
@@ -64,6 +65,31 @@ class FakeSam3:
         )
 
 
+class FakeRemoteSam:
+    """Stands in for POST /ground: two regions when the sentence has "airplane" in it,
+    none otherwise. Keeps every request body."""
+
+    def __init__(self) -> None:
+        self.bodies: list[dict] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        self.bodies.append(body)
+        words = body["sentence"].split()
+        regions = FOUND["boat"] if "airplane" in words else []
+        return httpx.Response(
+            200,
+            json={
+                "width": WIDTH,
+                "height": HEIGHT,
+                "sentence": body["sentence"],
+                "tokens": len(words) + 2,  # [CLS] and [SEP]
+                "inference_ms": 1.0,
+                "regions": regions,
+            },
+        )
+
+
 class RecordingModel:
     """Stands in for the vision model: keeps the messages, answers a fixed text."""
 
@@ -85,10 +111,15 @@ def new_store(tmp_path) -> tuple[Store, str]:
 
 
 @asynccontextmanager
-async def connect(store: Store, sam3: httpx.AsyncClient | None, vision=None):
+async def connect(
+    store: Store,
+    sam3: httpx.AsyncClient | None,
+    vision=None,
+    remotesam: httpx.AsyncClient | None = None,
+):
     """An MCP client session with the tool server, both in this process."""
-    server = build_server(Deps(store=store, sam3=sam3, remotesam=sam3, vision=vision))
-    async with create_connected_server_and_client_session(server) as client:
+    deps = Deps(store=store, sam3=sam3, remotesam=remotesam, vision=vision)
+    async with create_connected_server_and_client_session(build_server(deps)) as client:
         yield client
 
 
@@ -104,13 +135,22 @@ def text(result) -> str:
 
 
 @pytest.mark.anyio
-async def test_four_tools_with_descriptions(tmp_path):
+async def test_five_tools_with_descriptions(tmp_path):
     async with connect(Store(tmp_path), None) as client:
         tools = {tool.name: tool for tool in (await client.list_tools()).tools}
-    assert set(tools) == {"detect_objects", "ask_image", "box_geometry", "draw_overlay"}
+    assert set(tools) == {
+        "detect_objects",
+        "ground_object",
+        "ask_image",
+        "box_geometry",
+        "draw_overlay",
+    }
     assert all(tool.description for tool in tools.values())
     # Generated from the category table, so the two cannot disagree.
     assert "飞机 (airplane)" in tools["detect_objects"].description
+    # Each of the two finders says when to use the other.
+    assert "use ground_object" in tools["detect_objects"].description
+    assert "use detect_objects" in tools["ground_object"].description
 
 
 @pytest.mark.anyio
@@ -201,3 +241,64 @@ async def test_ask_image_sends_the_question_with_the_image(tmp_path):
     question, image = vision.messages[0].content
     assert question["text"].endswith("这是什么类型的场景？")
     assert image["image_url"]["url"].startswith("data:image/png;base64,")
+
+
+@pytest.mark.anyio
+async def test_ground_object_result_works_with_geometry_and_overlay(tmp_path):
+    store, image_id = new_store(tmp_path)
+    fake = FakeRemoteSam()
+    async with (
+        fake_client(fake) as remotesam,
+        connect(store, None, remotesam=remotesam) as client,
+    ):
+        args = {"image_id": image_id, "description": " the airplane on the far left "}
+        grounded = await client.call_tool("ground_object", args)
+        result_id = grounded.structuredContent["result_id"]
+        geometry = await client.call_tool("box_geometry", {"result_id": result_id})
+        args = {"result_id": result_id, "indices": [0]}
+        overlay = await client.call_tool("draw_overlay", args)
+    summary = grounded.structuredContent
+    assert not grounded.isError and result_id.startswith("gnd_")
+    assert summary["found"] is True
+    assert summary["description"] == "the airplane on the far left"  # stripped
+    boxes = [region["box"] for region in summary["regions"]]
+    assert boxes == [[10, 10, 30, 20], [70, 50, 90, 60]]
+    assert "Region 0 matches best" in summary["note"]
+    assert fake.bodies[0]["return_mask"] is True  # the stored result needs the masks
+    # A gnd_ result is stored like a detection, so the other tools take it as it is.
+    assert geometry.structuredContent["count"] == 2
+    assert overlay.structuredContent["count"] == 1
+
+
+@pytest.mark.anyio
+async def test_ground_object_not_found_is_not_an_error(tmp_path):
+    store, image_id = new_store(tmp_path)
+    async with (
+        fake_client(FakeRemoteSam()) as remotesam,
+        connect(store, None, remotesam=remotesam) as client,
+    ):
+        args = {"image_id": image_id, "description": "the red bus next to the school"}
+        grounded = await client.call_tool("ground_object", args)
+    assert not grounded.isError
+    assert grounded.structuredContent["found"] is False
+    assert grounded.structuredContent["regions"] == []
+    assert "does not prove it is absent" in grounded.structuredContent["note"]
+
+
+@pytest.mark.anyio
+async def test_ground_object_wants_a_short_english_sentence(tmp_path):
+    store, image_id = new_store(tmp_path)
+    fake = FakeRemoteSam()
+    long = " ".join(["the", "airplane", *["very"] * 20, "far", "left"])  # 26 tokens
+    async with (
+        fake_client(fake) as remotesam,
+        connect(store, None, remotesam=remotesam) as client,
+    ):
+        args = {"image_id": image_id, "description": "最左边的飞机"}
+        chinese = await client.call_tool("ground_object", args)
+        args = {"image_id": image_id, "description": long}
+        too_long = await client.call_tool("ground_object", args)
+    assert chinese.isError and "must be English" in text(chinese)
+    assert len(fake.bodies) == 1  # the Chinese description never reached the service
+    assert not too_long.isError
+    assert "shorten it" in too_long.structuredContent["note"]
