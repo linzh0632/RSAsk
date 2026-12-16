@@ -170,6 +170,7 @@ async def test_result_id_goes_from_detection_to_geometry_and_overlay(tmp_path):
     assert detected.structuredContent["reliability"] == "count"
     assert geometry.structuredContent["distance_unit"] == "m"
     assert geometry.structuredContent["nearest"]["indices"] == [0, 1]
+    assert geometry.structuredContent["extremes"]["bottommost"]["by_edge"] == 1
     assert overlay.structuredContent["count"] == 1
     assert Image.open(overlay.structuredContent["path"]).size == (WIDTH, HEIGHT)
 

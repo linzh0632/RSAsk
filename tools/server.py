@@ -151,6 +151,18 @@ class PairDistance(BaseModel):
     distance: float
 
 
+class Extreme(BaseModel):
+    by_edge: int  # the object whose box edge reaches furthest that way
+    by_center: int  # the object whose box center lies furthest that way
+
+
+class Extremes(BaseModel):
+    leftmost: Extreme
+    rightmost: Extreme
+    topmost: Extreme
+    bottommost: Extreme
+
+
 class GeometryReport(BaseModel):
     """What tools.geometry.measure returns, as a model FastMCP can describe and check."""
 
@@ -161,6 +173,7 @@ class GeometryReport(BaseModel):
     largest: ObjectGeometry | None
     nearest: PairDistance | None
     farthest: PairDistance | None
+    extremes: Extremes | None
     objects: list[ObjectGeometry] | None
     distances: list[PairDistance] | None
 
@@ -307,16 +320,18 @@ def build_server(deps: Deps) -> FastMCP:
         result_id: ResultId, indices: Indices = None, gsd: Gsd = None
     ) -> GeometryReport:
         """Measure objects from one detect_objects or ground_object result: their areas,
-        the total area, the largest one, the nearest and the farthest pair, and the
-        distances between them.
+        the total area, the largest one, the nearest and the farthest pair, the
+        leftmost, rightmost, topmost and bottommost one, and the distances between them.
 
         Use it for "how big", "how far apart", "which is the largest", "which two are
-        farthest apart". It reads the stored result, so it never detects again.
+        farthest apart", "which is leftmost or at the bottom". It reads the stored
+        result, so it never detects again.
 
         Distances are between box centers. Areas come from the masks, and total_area
-        counts overlaps once. Pass gsd only if the user gave meters per pixel; without it
-        every number is in pixels. Each object is listed up to 30 objects, and every
-        pairwise distance up to 10.
+        counts overlaps once. extremes names each side's object twice, by its box edge
+        and by its box center; when the two differ, say which one you mean. Pass gsd
+        only if the user gave meters per pixel; without it every number is in pixels.
+        Each object is listed up to 30 objects, and every pairwise distance up to 10.
         """
         instances = load_result(deps.store, result_id)["instances"]
         chosen = pick(instances, indices)

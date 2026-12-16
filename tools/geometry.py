@@ -17,6 +17,15 @@ Pair = tuple[int, int, float]  # (i, j, distance) with i < j
 MAX_LISTED = 30
 MAX_PAIRWISE = 10
 
+# For each side of the image: the box column of that edge, the center column, and
+# whether that side has the larger values. y grows downwards, so the top is smallest.
+SIDES = {
+    "leftmost": (0, 0, False),
+    "rightmost": (2, 0, True),
+    "topmost": (1, 1, False),
+    "bottommost": (3, 1, True),
+}
+
 
 def merge_duplicates(instances: list[dict], iou_threshold: float = 0.5) -> list[dict]:
     """Greedy NMS on masks: of two instances whose masks overlap by IoU >= iou_threshold,
@@ -67,6 +76,21 @@ def extreme_pairs(centers: np.ndarray) -> tuple[Pair, Pair]:
     return nearest, farthest
 
 
+def extreme_objects(boxes: Sequence[Sequence[float]]) -> dict[str, tuple[int, int]]:
+    """For each side of the image, the object that reaches furthest that way: by its
+    box edge and by its box center, as positions in boxes. Ties go to the earlier one.
+
+    boxes: at least one [x_min, y_min, x_max, y_max].
+    """
+    corners = np.asarray(boxes, dtype=float).reshape(-1, 4)
+    centers = box_centers(corners)
+    found = {}
+    for side, (edge, axis, larger) in SIDES.items():
+        pick = np.argmax if larger else np.argmin
+        found[side] = (int(pick(corners[:, edge])), int(pick(centers[:, axis])))
+    return found
+
+
 def mask_areas(masks: Sequence[dict]) -> np.ndarray:
     """Pixels in each mask, shape (n,)."""
     if not masks:
@@ -98,6 +122,10 @@ def measure(
     Distances are between box centers. Areas come from the masks; total_area is the area of
     their union, so overlaps count once. Each object is listed up to MAX_LISTED objects, and
     every pairwise distance up to MAX_PAIRWISE; above that, the field is None.
+
+    extremes names, for each side of the image, the object that reaches furthest that
+    way, once by its box edge and once by its box center. The two can differ: a wide
+    object can reach further left while a narrow one has its center further left.
     """
     n = len(instances)
     indices = list(range(n)) if indices is None else list(indices)
@@ -133,6 +161,7 @@ def measure(
         "largest": entry(int(areas.argmax())) if n else None,
         "nearest": None,
         "farthest": None,
+        "extremes": None,
         "objects": [entry(k) for k in range(n)] if n <= MAX_LISTED else None,
         "distances": (
             [pair(i, j) for i in range(n) for j in range(i + 1, n)]
@@ -143,4 +172,10 @@ def measure(
     if n >= 2:
         (i, j, _), (k, m, _) = extreme_pairs(centers)
         report["nearest"], report["farthest"] = pair(i, j), pair(k, m)
+    if n:
+        sides = extreme_objects([instance["box"] for instance in instances])
+        report["extremes"] = {
+            side: {"by_edge": indices[edge], "by_center": indices[center]}
+            for side, (edge, center) in sides.items()
+        }
     return report

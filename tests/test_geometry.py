@@ -63,6 +63,17 @@ def test_report_names_objects_by_their_stored_indices():
     assert report["farthest"] == {"indices": [4, 9], "distance": 100.0}
 
 
+def test_extremes_by_box_edge_and_by_center():
+    # Like the two airplanes at the far left of 00008: the wide one reaches further
+    # left, the narrow one has its center further left.
+    wide, narrow, far = rect(5, 0, 45, 20), rect(10, 40, 30, 60), rect(80, 70, 90, 80)
+    extremes = measure([wide, narrow, far], indices=[4, 1, 7])["extremes"]
+    assert extremes["leftmost"] == {"by_edge": 4, "by_center": 1}
+    assert extremes["topmost"] == {"by_edge": 4, "by_center": 4}
+    far_corner = {"by_edge": 7, "by_center": 7}
+    assert extremes["rightmost"] == extremes["bottommost"] == far_corner
+
+
 def test_gsd_halves_distances_and_quarters_areas():
     pixels, meters = measure(THREE), measure(THREE, gsd=0.5)
     assert (pixels["distance_unit"], meters["distance_unit"]) == ("px", "m")
@@ -117,6 +128,8 @@ def test_zero_and_one_object():
     assert (
         empty["largest"] is None and empty["nearest"] is None and empty["objects"] == []
     )
+    assert empty["extremes"] is None
     single = measure(THREE[:1])
     assert single["largest"]["area"] == 100.0
     assert single["nearest"] is None and single["distances"] == []
+    assert single["extremes"]["bottommost"] == {"by_edge": 0, "by_center": 0}
