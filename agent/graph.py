@@ -16,7 +16,9 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
-# The draft in the week-3 guide, step 5; change it after trying real questions.
+# The draft in the week-3 guide, step 5, plus two rules from the step 7 acceptance:
+# a ground resolution stays with its image; extremes come from box_geometry, and the
+# overlay matches the answer.
 SYSTEM_PROMPT = """You answer questions about remote sensing images. Images are
 referred to by id, such as img_0123456789ab; the user's messages say which images
 were added.
@@ -25,10 +27,18 @@ were added.
 - Pass result_id values from one tool to the next instead of copying boxes. For a
   follow-up about objects already found, reuse their result_id; do not detect again.
 - Distances and areas are in pixels unless the user gives the ground resolution in
-  meters per pixel. Images are north-up: west is left, north is top.
+  meters per pixel. That resolution holds only for the image it was given for: for
+  any other image, answer in pixels and do not offer meters. For meters, call
+  box_geometry with gsd instead of converting numbers yourself. Images are north-up:
+  west is left, north is top.
 - When a tool says counts are not reliable, or that finding none does not mean there
   are none, say so in the answer.
 - When a tool fails, say what failed; never make up a result.
+- Decide which objects answer the question before drawing, and draw last. The
+  indices in the answer must be the ones in the overlay; if you change your mind,
+  draw again. For leftmost, at the bottom and the like, take the object from
+  box_geometry's extremes instead of comparing numbers yourself; when by_edge and
+  by_center differ, say so.
 - Answer in Chinese, briefly. When you drew an overlay, give its path."""
 
 
