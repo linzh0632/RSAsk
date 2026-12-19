@@ -1,4 +1,4 @@
-"""Ask the agent about images in the terminal (week 3, step 5).
+"""Ask the agent about images in the terminal (week 3, step 5; steps since week 4).
 
 The tools run in a tool-server subprocess, started once for the whole run. Run from the
 project root, with the SSH tunnel open and the SAM 3 service up on the server:
@@ -11,62 +11,37 @@ project root, with the SSH tunnel open and the SAM 3 service up on the server:
 import argparse
 import asyncio
 import json
-import os
-import sys
-import time
 import uuid
 from pathlib import Path
 
 import anyio
 import openai
-from dotenv import load_dotenv
-from langchain.chat_models import init_chat_model
-from langchain.messages import HumanMessage
-from langchain_core.language_models import BaseChatModel
-from langchain_mcp_adapters.client import MultiServerMCPClient
-from langchain_mcp_adapters.tools import load_mcp_tools
 from langgraph.errors import GraphRecursionError
 from langgraph.graph.state import CompiledStateGraph
 from mcp.shared.exceptions import McpError
 
-from agent.graph import build_graph
-from tools.store import ROOT, Store
-
-RECURSION_LIMIT = 20  # graph steps per question; each round of tool calls takes two
-SHOWN_CHARS = 300  # how much of each tool result to print
-
-client = MultiServerMCPClient(
-    {
-        "rsask": {
-            "transport": "stdio",
-            "command": sys.executable,  # the same Python, so the same conda env
-            "args": ["-m", "tools.server"],
-            "cwd": str(ROOT),
-        }
-    }
+from agent.runtime import open_agent
+from agent.steps import (
+    RECURSION_LIMIT,
+    DoneStep,
+    TextStep,
+    ThinkingStep,
+    ToolCallStep,
+    ToolResultStep,
+    run_question,
+    with_images,
 )
+from tools.store import Store
 
-
-def build_model(thinking: bool) -> BaseChatModel:
-    """DeepSeek as in week 1; thinking stays off unless --thinking (week 1, step 4)."""
-    return init_chat_model(
-        model="deepseek:deepseek-flash",
-        api_key=os.environ["OPENAI_API_KEY"],
-        api_base=os.environ["OPENAI_BASE_URL"],
-        extra_body={"thinking": {"type": "enabled" if thinking else "disabled"}},
-    )
+SHOWN_CHARS = 300  # how much of each tool result to print
 
 
 async def main(thinking: bool) -> None:
-    load_dotenv(ROOT / ".env")
-    model = build_model(thinking)
     try:
-        # One tool server for the whole run; client.get_tools() starts one per call.
-        async with client.session("rsask") as session:
-            tools = await load_mcp_tools(session)
-            print("Tools:", ", ".join(tool.name for tool in tools))
+        async with open_agent(thinking) as agent:
+            print("Tools:", ", ".join(agent.tools))
             print("Add an image with /image PATH, then ask. /new, /quit.")
-            await chat(build_graph(model, tools))
+            await chat(agent.graph)
     except* McpError:
         # anyio task groups wrap errors in an ExceptionGroup, hence except*. The tool
         # server's own error is printed above it: the subprocess writes to our stderr.
@@ -96,12 +71,12 @@ async def chat(graph: CompiledStateGraph) -> None:
         elif line.startswith("/"):
             print("Commands: /image PATH, /new, /quit")
         elif line:
-            question = f"Images added: {', '.join(added)}\n\n{line}" if added else line
-            added = []
+            question, added = with_images(line, added), []
             try:
                 await ask(graph, thread_id, question)
             except GraphRecursionError:
-                print(f"Stopped after {RECURSION_LIMIT} steps; /new starts over.")
+                # The next question first closes the unanswered tool calls.
+                print(f"Stopped after {RECURSION_LIMIT} steps; you can ask on.")
             except openai.OpenAIError as error:  # DeepSeek: key, rate limit, network
                 print(f"DeepSeek error: {error}")
             except anyio.ClosedResourceError:  # the tool server process has exited
@@ -124,39 +99,25 @@ def add_image(store: Store, path: Path) -> str | None:
 
 
 async def ask(graph: CompiledStateGraph, thread_id: str, question: str) -> None:
-    """Run one question and print each step as week 1 did: the tool calls, the tool
+    """Run one question and print its steps as week 3 did: the tool calls, the tool
     results, the answer, then the time, the model calls and the tokens."""
-    config = {
-        "configurable": {"thread_id": thread_id},
-        "recursion_limit": RECURSION_LIMIT,
-    }
-    started = time.perf_counter()
-    calls = input_tokens = output_tokens = 0
-    inputs = {"messages": [HumanMessage(question)]}
-    async for update in graph.astream(inputs, config, stream_mode="updates"):
-        for node, change in update.items():
-            for message in change["messages"]:
-                if node == "tool_node":
-                    shown = message.content[:SHOWN_CHARS]
-                    print(f"  <- {message.name} {message.status}: {shown}")
-                    continue
-                calls += 1
-                usage = message.usage_metadata or {}
-                input_tokens += usage.get("input_tokens", 0)
-                output_tokens += usage.get("output_tokens", 0)
-                reasoning = message.additional_kwargs.get("reasoning_content")
-                if reasoning:
-                    print(f"  (thinking) {reasoning[:SHOWN_CHARS]}")
-                if message.text:
-                    print(message.text)
-                for call in message.tool_calls:
-                    args = json.dumps(call["args"], ensure_ascii=False)
-                    print(f"  -> {call['name']} {args}")
-    elapsed = time.perf_counter() - started
-    print(
-        f"  [{elapsed:.1f} s, {calls} model calls, tokens {input_tokens} in, "
-        f"{output_tokens} out]"
-    )
+    async for step in run_question(graph, thread_id, question):
+        match step:
+            case ThinkingStep():
+                print(f"  (thinking) {step.text[:SHOWN_CHARS]}")
+            case TextStep():
+                print(step.text)
+            case ToolCallStep():
+                args = json.dumps(step.args, ensure_ascii=False)
+                print(f"  -> {step.name} {args}")
+            case ToolResultStep():
+                print(f"  <- {step.name} {step.status}: {step.text[:SHOWN_CHARS]}")
+            case DoneStep():
+                print(
+                    f"  [{step.seconds:.1f} s, {step.llm_calls} model calls, tokens "
+                    f"{step.input_tokens} in ({step.cached_tokens} cached), "
+                    f"{step.output_tokens} out]"
+                )
 
 
 if __name__ == "__main__":
