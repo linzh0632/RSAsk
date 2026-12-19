@@ -50,6 +50,16 @@ def test_overlays_get_new_ids(tmp_path):
     assert first_path.read_bytes() == b"png 1"
 
 
+def test_overlays_are_found_by_id(tmp_path):
+    store = Store(tmp_path)
+    overlay_id, path = store.add_overlay(b"png 1")
+    assert store.overlay_path(overlay_id) == path
+    with pytest.raises(NotFound, match="is not"):
+        store.overlay_path("../overlays/x")
+    with pytest.raises(NotFound, match="no overlay"):
+        store.overlay_path("ovl_01234567")
+
+
 @pytest.mark.parametrize("bad_suffix", ["", "png", "/../../x", ".toolongsuffix"])
 def test_bad_suffixes_are_refused(tmp_path, bad_suffix):
     with pytest.raises(ValueError):

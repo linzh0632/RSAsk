@@ -2,7 +2,7 @@
 
 上传遥感影像、用中文自由提问的视觉 Agent。大模型理解问题、调度视觉工具，完成检测、计数、分割、按描述定位和看图问答，并把结果画回图上。
 
-> 状态：2026-11-23 开始开发。现在能在命令行里问（见下面“在命令行里问”），网页还没做。
+> 状态：2026-11-23 开始开发。现在能在命令行里问，也能通过后端的接口问（见下面“在命令行里问”“后端”）；网页还没做。
 
 ## 首版能力（计划）
 
@@ -38,7 +38,49 @@
    > 图里有几架飞机？
    ```
 
-   `/new` 开新对话，`/quit` 退出。每一步都打印调了哪个工具、工具返回了什么，最后是耗时和 token。
+   `/new` 开新对话，`/quit` 退出。每一步都打印调了哪个工具、工具返回了什么，最后是耗时和 token（括号里是命中 DeepSeek 缓存的输入 token）。
+
+## 后端
+
+前提和命令行一样：`.env` 填好，隧道开着，两个模型服务起着。在项目根目录：
+
+```bash
+fastapi dev backend/app.py
+```
+
+或者 `uvicorn backend.app:app --port 8000`。浏览器打开 <http://127.0.0.1:8000/docs>，每个接口、每种步骤的字段都在里面。
+
+| 接口 | 做什么 | 成功时 | 出错时 |
+| --- | --- | --- | --- |
+| `POST /images` | 上传一张图，表单字段叫 `file` | 200，`{image_id, width, height}` | 413 超过 20 MB；400 不是图片，或者超过 4096×4096 像素；415 不是 JPEG、PNG |
+| `GET /images/{image_id}` | 取原图 | 图片 | 404 |
+| `GET /overlays/{overlay_id}` | 取叠加图，编号在 `tool_result` 的 `data.overlay_id` 里 | PNG | 404 |
+| `POST /sessions` | 开一个会话 | 201，`{session_id}` | — |
+| `GET /sessions/{session_id}` | 会话记录 | 200，`{steps, running}` | 404 这个会话还没问过；422 编号格式不对 |
+| `POST /sessions/{session_id}/messages` | 提问，请求体 `{"text": "...", "image_ids": [...]}`，最多两张图 | 200，用 SSE 一步一步推回 | 409 这个会话还在答上一问；404 图片不存在；422 格式不对 |
+| `GET /health` | 后端活着，列出工具 | 200，`{status, tools}` | — |
+
+推回来的每个事件：`event:` 是步骤的 `type`，`data:` 是这一步的 JSON，中文不转义。
+
+| `type` | 什么时候 | 字段 |
+| --- | --- | --- |
+| `tool_call` | 大模型要调一个工具 | `id`、`name`、`args` |
+| `tool_result` | 工具返回了 | `id`（和对应的 `tool_call` 一样）、`name`、`status`（`success` 或 `error`）、`text`（大模型看到的）、`data`（结构化的结果，比如 `result_id`、`count`、`overlay_id`；出错时是 `null`） |
+| `text` | 大模型说的话 | `text`；`final` 为 `true` 是回答，为 `false` 是调工具之前说的 |
+| `done` | 这一问答完了，最后一个事件 | `seconds`、`llm_calls`、`input_tokens`、`cached_tokens`、`output_tokens` |
+| `error` | 推送开始以后出了错；之后流就结束，没有 `done` | `error`（`too_many_steps`、`model_error`、`tool_server_down`、`internal_error`）、`message` |
+
+- 会话记录的 `steps` 是同一套步骤，每一问前面多一个 `question`（`text`、`image_ids`）。`/docs` 里还有一种 `thinking`，只在命令行的思考模式下出现，后端不推。
+- 客户端中途断开，这一问照样答完、存进会话；`GET /sessions/{session_id}` 的 `running` 变成 `false` 就是答完了。
+- 会话存在后端进程的内存里，后端一重启就没了。
+
+例子（前两条把编号存进变量，三条可以一起粘贴）：
+
+```bash
+IMAGE=$(curl -s -F file=@data/sam3_test/images/00008.jpg http://127.0.0.1:8000/images | python -c 'import json, sys; print(json.load(sys.stdin)["image_id"])')
+SESSION=$(curl -s -X POST http://127.0.0.1:8000/sessions | python -c 'import json, sys; print(json.load(sys.stdin)["session_id"])')
+curl -N http://127.0.0.1:8000/sessions/$SESSION/messages -H 'Content-Type: application/json' -d '{"text": "图里有几架飞机？", "image_ids": ["'$IMAGE'"]}'
+```
 
 ## 模型服务（GPU 服务器）
 

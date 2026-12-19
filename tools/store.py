@@ -73,6 +73,14 @@ class Store:
         """Save a drawn overlay; return its id and its path."""
         return _write_new(self.overlays, "ovl", ".png", png)
 
+    def overlay_path(self, overlay_id: str) -> Path:
+        """Path of a drawn overlay; NotFound for a malformed or unknown id."""
+        _check_id(OVERLAY_ID, overlay_id, "an overlay")
+        path = self.overlays / f"{overlay_id}.png"
+        if not path.is_file():
+            raise NotFound(f"no overlay {overlay_id}")
+        return path
+
     def _find_image(self, image_id: str) -> Path | None:
         # Called only with a checked or freshly made id, so the pattern cannot leave images/.
         return next(self.images.glob(f"{image_id}.*"), None)

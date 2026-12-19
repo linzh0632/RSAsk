@@ -3,7 +3,7 @@ python-dotenv
 langgraph
 langchain
 langchain-deepseek
-fastapi[standard]
+fastapi[standard]>=0.164
 httpx
 pytest
 mcp>=1.24,<2
