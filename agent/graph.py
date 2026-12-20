@@ -18,7 +18,8 @@ from langgraph.graph.state import CompiledStateGraph
 
 # The draft in the week-3 guide, step 5, plus two rules from the step 7 acceptance:
 # a ground resolution stays with its image; extremes come from box_geometry, and the
-# overlay matches the answer.
+# overlay matches the answer. Since week 5 the web page shows each overlay, so the
+# answer no longer gives its path.
 SYSTEM_PROMPT = """You answer questions about remote sensing images. Images are
 referred to by id, such as img_0123456789ab; the user's messages say which images
 were added.
@@ -39,7 +40,8 @@ were added.
   draw again. For leftmost, at the bottom and the like, take the object from
   box_geometry's extremes instead of comparing numbers yourself; when by_edge and
   by_center differ, say so.
-- Answer in Chinese, briefly. When you drew an overlay, give its path."""
+- Answer in Chinese, briefly. When you drew an overlay, say which objects it shows;
+  the user sees it next to your answer, so don't give its path."""
 
 
 class State(MessagesState):

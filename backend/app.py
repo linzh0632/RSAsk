@@ -1,10 +1,11 @@
-"""The RSAsk backend: uploads, sessions, and answers streamed step by step (week 4).
+"""The RSAsk backend: uploads, sessions, and answers streamed step by step (week 4),
+plus the web page in web/, served at "/" (week 5).
 
 Run from the project root, with the SSH tunnel open and the model services up:
     fastapi dev backend/app.py
 or  uvicorn backend.app:app --port 8000
-The tool server starts in the lifespan, not when this file is imported: fastapi dev
-imports it twice.
+then open http://127.0.0.1:8000/. The tool server starts in the lifespan, not when
+this file is imported: fastapi dev imports it twice.
 """
 
 import asyncio
@@ -22,6 +23,7 @@ import openai
 from fastapi import Depends, FastAPI, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.sse import EventSourceResponse, ServerSentEvent
+from fastapi.staticfiles import StaticFiles
 from langgraph.errors import GraphRecursionError
 from PIL import Image
 from starlette.datastructures import State
@@ -45,12 +47,18 @@ MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 SUFFIXES = {"JPEG": ".jpg", "PNG": ".png"}  # Pillow's format name -> the stored suffix
 # fastapi.Path, a path parameter; pathlib's Path is for files.
 SessionId = Annotated[str, fastapi.Path(pattern=r"^[0-9a-f]{32}$")]
+WEB_DIR = Path(__file__).resolve().parents[1] / "web"
 
 
 def create_app(
-    open_agent: Callable[[], AbstractAsyncContextManager[Agent]], store: Store
+    open_agent: Callable[[], AbstractAsyncContextManager[Agent]],
+    store: Store,
+    web_dir: Path | None = None,
 ) -> FastAPI:
-    """The backend for one agent and one store; the tests pass fakes for both."""
+    """The backend for one agent and one store; the tests pass fakes for both.
+
+    web_dir: the folder of the web page, served at "/"; None serves no page.
+    """
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -77,8 +85,11 @@ def create_app(
                 image.verify()  # reads the whole file without decoding the pixels
                 kind, (width, height) = image.format, image.size
         except (OSError, SyntaxError, Image.DecompressionBombError) as error:
-            # verify() raises SyntaxError for a PNG with a bad checksum.
-            raise HTTPException(400, f"not an image: {error}") from error
+            # verify() raises SyntaxError for a PNG with a bad checksum. Pillow's
+            # message can show a Python object, so it goes to the log, not the client;
+            # as a warning, since uvicorn prints no info lines from the app's loggers.
+            logger.warning("upload rejected: %s", error)
+            raise HTTPException(400, "not an image this service can read") from error
         if kind not in SUFFIXES:
             raise HTTPException(
                 415, f"{kind} images are not supported; send JPEG or PNG"
@@ -154,6 +165,10 @@ def create_app(
     async def health(request: Request) -> Health:
         return Health(tools=request.app.state.agent.tools)
 
+    if web_dir is not None:
+        # Last: a mount at "/" matches every path, so a route added after it would
+        # never be reached.
+        app.mount("/", StaticFiles(directory=web_dir, html=True), name="web")
     return app
 
 
@@ -189,4 +204,5 @@ async def produce(
         queue.put_nowait(None)
 
 
-app = create_app(open_agent, Store())  # for fastapi dev and uvicorn; starts nothing
+# For fastapi dev and uvicorn; creating the app starts nothing.
+app = create_app(open_agent, Store(), WEB_DIR)

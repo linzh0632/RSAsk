@@ -70,6 +70,9 @@ def test_uploads_are_checked_by_their_content(make_client, tmp_path):
         too_big = image(size=(4097, 4096), mode="1")
         for bad in [b"not an image", bytes(broken), too_big]:
             assert upload(client, bad).status_code == 400
+        # A fixed message: Pillow's own names a Python object, like <_io.BytesIO ...>.
+        refused = upload(client, b"not an image").json()
+        assert refused == {"detail": "not an image this service can read"}
         assert upload(client, image("GIF")).status_code == 415
         overlay_id, _ = Store(tmp_path).add_overlay(png)
         assert client.get(f"/overlays/{overlay_id}").content == png
@@ -145,3 +148,21 @@ def test_a_failed_run_ends_its_stream_with_an_error_event(make_client):
     ((name, data),) = second
     assert (name, data["error"]) == ("error", "internal_error")
     assert running == set()  # the session can ask again
+
+
+def test_the_page_is_served_at_the_root_behind_the_api(tmp_path):
+    web = tmp_path / "web"
+    web.mkdir()
+    (web / "index.html").write_text("<title>RSAsk</title>")
+    app = create_app(fake_agent([]), Store(tmp_path / "store"), web)
+    with TestClient(app) as client:
+        page = client.get("/")
+        health = client.get("/health")
+        created = client.post("/sessions")
+        missing = client.get("/nothing.js")
+    assert page.status_code == 200
+    assert page.headers["content-type"].startswith("text/html")
+    assert page.text == "<title>RSAsk</title>"
+    assert health.json()["status"] == "ok"  # routes added before the mount still win
+    assert created.status_code == 201
+    assert missing.status_code == 404
