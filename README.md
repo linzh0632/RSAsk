@@ -18,19 +18,36 @@
 | --- | --- |
 | `agent/` | 用 LangGraph 手写的 Agent 循环 |
 | `tools/` | MCP 工具服务 |
-| `services/` | 模型服务（SAM 3、RemoteSAM），部署在 GPU 服务器上 |
+| `services/` | 模型服务（SAM 3、RemoteSAM），部署在 GPU 服务器上；`ctl.sh` 启动、停止它们 |
 | `backend/` | FastAPI：上传、会话、实时推送每一步 |
 | `web/` | 网页：原生 HTML、CSS、JavaScript，由后端发出去（AI 生成） |
+| `scripts/` | 一键启动、关闭：本机的后端和隧道，加上服务器上的模型服务（AI 生成） |
 | `eval/` | 评测脚本 |
 
 `private/` 放个人资料（规划、论文、学习记录），已写进 `.gitignore`，不会上传。
+
+## 一键启动、关闭
+
+后端跑在 Mac 上，两个模型服务跑在 GPU 服务器上，中间走 SSH 隧道。在 Mac 的项目根目录（`rsask` 环境）：
+
+```bash
+python scripts/rsask.py up
+```
+
+它依次做三件事：SSH 到服务器跑 `services/ctl.sh start`，模型服务已经在跑就跳过，没在跑就在 tmux 里起，等两个都能回应；开隧道，按每个端口回应的服务名核对没接错；起后端，打开 <http://127.0.0.1:8000/>。隧道断了会自己重连。
+
+- **Ctrl+C：** 关掉后端和隧道。模型服务留在服务器上，下次 `up` 几秒就好。
+- **`python scripts/rsask.py down`：** 关掉 `up` 起的后端和隧道，再停服务器上的模型服务，让出显卡。服务器是共用的，不用了就跑一次。
+- **`python scripts/rsask.py status`：** 看本机和服务器上各开着什么。
+
+设置在 `.env` 里（见 `.env.example`）：`RSASK_SSH_HOST` 是服务器在 `~/.ssh/config` 里的名字，`RSASK_REMOTE_DIR` 是服务器上项目的位置。SSH 要能用密钥直接登录，不问密码。服务器上的项目要更新到有 `services/ctl.sh` 的版本。这两个脚本由 AI 生成。
 
 ## 在命令行里问
 
 在 Mac 上，项目根目录，装好 `requirements.txt` 里的包：
 
 1. `cp .env.example .env`，填上大模型的 key 和地址（DeepSeek）。
-2. GPU 服务器上两个模型服务起着，隧道开着（见下一节）。
+2. GPU 服务器上两个模型服务起着，隧道开着：`python scripts/rsask.py up` 开着就行（它顺带起了后端，不影响）；手动的做法见“模型服务”。
 3. 运行 `python -m agent.cli`，先加图再问：
 
    ```text
@@ -42,7 +59,7 @@
 
 ## 后端
 
-前提和命令行一样：`.env` 填好，隧道开着，两个模型服务起着。在项目根目录：
+前提和命令行一样：`.env` 填好，隧道开着，两个模型服务起着。一条命令起全部见“一键启动、关闭”；只起后端，在项目根目录：
 
 ```bash
 fastapi dev backend/app.py
@@ -94,6 +111,8 @@ curl -N http://127.0.0.1:8000/sessions/$SESSION/messages -H 'Content-Type: appli
 - **出错：** 上一问还没答完（409）、图片不合格、模型服务连不上、后端出错，页面上都用中文说明。
 
 ## 模型服务（GPU 服务器）
+
+平时用 `python scripts/rsask.py up`、`down`（见“一键启动、关闭”）。在服务器上也可以直接 `bash services/ctl.sh start`、`stop`、`status`：每个服务一个 tmux 窗口（会话 `rsask`），输出追加到 `outputs/logs/sam3.log`、`remotesam.log`；显卡、端口、conda 的位置用环境变量改，见脚本开头。下面是它背后的手动做法。
 
 两个服务都只监听 127.0.0.1，在项目根目录、tmux 里启动；Mac 经 SSH 隧道访问：
 
