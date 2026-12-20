@@ -1,0 +1,410 @@
+/* RSAsk web page, written by Claude (AI) in week 5. */
+
+:root {
+  --ink: #1f2328;
+  --muted: #656d76;
+  --line: #d0d7de;
+  --soft: #f6f8fa;
+  --accent: #0969da;
+  --mine: #ddf4ff;
+  --good: #1a7f37;
+  --bad: #cf222e;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+  color: var(--ink);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* Elements styled with display: flex would otherwise ignore the hidden attribute. */
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+button,
+.attach {
+  font: inherit;
+  font-size: 14px;
+  color: var(--ink);
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* Top bar */
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end; /* a wrapped button stays on the right */
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.bar h1 {
+  margin: 0 auto 0 0;
+  font-size: 18px;
+}
+
+.bar h1,
+.bar button {
+  white-space: nowrap;
+}
+
+.bar h1 span {
+  margin-left: 4px;
+  color: var(--muted);
+  font-weight: normal;
+}
+
+.health::before {
+  content: "●";
+  margin-right: 6px;
+  color: var(--muted);
+}
+
+.health.ok::before {
+  color: var(--good);
+}
+
+.health.down::before {
+  color: var(--bad);
+}
+
+/* Conversation on the left, the big image on the right */
+
+.layout {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 44%);
+}
+
+.chat {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--line);
+}
+
+.conversation {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px;
+}
+
+.empty {
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+.turn {
+  margin-bottom: 28px;
+}
+
+.question {
+  width: fit-content;
+  max-width: 85%;
+  margin-left: auto;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--mine);
+}
+
+.question-text {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.question .thumbs,
+.answer + .thumbs {
+  margin-top: 8px;
+}
+
+.thumb {
+  width: 96px;
+  height: 96px;
+  object-fit: cover;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  cursor: zoom-in;
+}
+
+/* The step list under each question */
+
+.steps {
+  margin: 10px 0;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--soft);
+}
+
+.steps > summary {
+  color: var(--muted);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.step-list {
+  margin: 6px 0 0;
+  padding-left: 20px;
+  font-size: 13px;
+}
+
+.step-list li {
+  margin: 6px 0;
+}
+
+.step-list .thumb {
+  width: 72px;
+  height: 72px;
+  margin-top: 4px;
+}
+
+.label {
+  margin-right: 6px;
+  font-weight: 600;
+}
+
+.call .label {
+  color: var(--accent);
+}
+
+.note {
+  color: var(--muted);
+}
+
+.result {
+  margin-top: 2px;
+  color: var(--good);
+  white-space: pre-wrap;
+}
+
+.result.failed {
+  color: var(--bad);
+}
+
+.folded > summary {
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.folded pre {
+  max-height: 240px;
+  overflow: auto;
+  margin: 4px 0;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+/* The answer */
+
+.rich {
+  line-height: 1.7;
+  white-space: pre-wrap;
+}
+
+.rich code {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--soft);
+}
+
+.failure {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 12px;
+  border: 1px solid var(--bad);
+  border-radius: 8px;
+  color: var(--bad);
+}
+
+.failure span {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.status {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* Asking */
+
+.composer {
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+}
+
+.notice {
+  margin: 0 0 8px;
+  color: var(--bad);
+  font-size: 13px;
+}
+
+.attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.attachments:not(:empty) {
+  margin-bottom: 8px;
+}
+
+.chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+.chip .thumb {
+  width: 40px;
+  height: 40px;
+}
+
+.chip.uploading {
+  color: var(--muted);
+}
+
+.remove {
+  padding: 0 6px;
+  border: none;
+  font-size: 16px;
+}
+
+.row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.attach {
+  position: relative;
+}
+
+/* Visually hidden, but still a real file input the browser can focus and fill. */
+.attach input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+}
+
+textarea {
+  flex: 1;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 14px;
+  resize: vertical;
+}
+
+#send {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+/* The big image */
+
+.viewer {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px;
+  background: var(--soft);
+}
+
+.viewer img {
+  max-width: 100%;
+  max-height: calc(100% - 48px);
+  object-fit: contain;
+  border-radius: 6px;
+  cursor: zoom-in;
+}
+
+.caption {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.drop {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 3px dashed var(--accent);
+  background: rgba(9, 105, 218, 0.12);
+  color: var(--accent);
+  font-size: 20px;
+  pointer-events: none;
+}
+
+/* Narrow windows: one column, the big image under the conversation */
+
+@media (max-width: 900px) {
+  body {
+    height: auto;
+  }
+
+  .layout {
+    grid-template-columns: 1fr;
+  }
+
+  .chat {
+    border-right: none;
+  }
+
+  .conversation {
+    max-height: 70vh;
+  }
+
+  .viewer img {
+    max-height: 80vh;
+  }
+}

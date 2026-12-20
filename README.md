@@ -2,7 +2,7 @@
 
 上传遥感影像、用中文自由提问的视觉 Agent。大模型理解问题、调度视觉工具，完成检测、计数、分割、按描述定位和看图问答，并把结果画回图上。
 
-> 状态：2026-11-23 开始开发。现在能在命令行里问，也能通过后端的接口问（见下面“在命令行里问”“后端”）；网页还没做。
+> 状态：2026-11-23 开始开发。现在能在网页上问（见下面“网页”），也能在命令行里问、通过后端的接口问（“在命令行里问”“后端”）。
 
 ## 首版能力（计划）
 
@@ -20,7 +20,7 @@
 | `tools/` | MCP 工具服务 |
 | `services/` | 模型服务（SAM 3、RemoteSAM），部署在 GPU 服务器上 |
 | `backend/` | FastAPI：上传、会话、实时推送每一步 |
-| `web/` | 前端页面 |
+| `web/` | 网页：原生 HTML、CSS、JavaScript，由后端发出去（AI 生成） |
 | `eval/` | 评测脚本 |
 
 `private/` 放个人资料（规划、论文、学习记录），已写进 `.gitignore`，不会上传。
@@ -48,7 +48,7 @@
 fastapi dev backend/app.py
 ```
 
-或者 `uvicorn backend.app:app --port 8000`。浏览器打开 <http://127.0.0.1:8000/docs>，每个接口、每种步骤的字段都在里面。
+或者 `uvicorn backend.app:app --port 8000`。浏览器打开 <http://127.0.0.1:8000/> 是网页（见下面“网页”）；<http://127.0.0.1:8000/docs> 里有每个接口、每种步骤的字段。
 
 | 接口 | 做什么 | 成功时 | 出错时 |
 | --- | --- | --- | --- |
@@ -59,6 +59,7 @@ fastapi dev backend/app.py
 | `GET /sessions/{session_id}` | 会话记录 | 200，`{steps, running}` | 404 这个会话还没问过；422 编号格式不对 |
 | `POST /sessions/{session_id}/messages` | 提问，请求体 `{"text": "...", "image_ids": [...]}`，最多两张图 | 200，用 SSE 一步一步推回 | 409 这个会话还在答上一问；404 图片不存在；422 格式不对 |
 | `GET /health` | 后端活着，列出工具 | 200，`{status, tools}` | — |
+| `GET /` | 网页，`web/` 下的文件 | 200，HTML | — |
 
 推回来的每个事件：`event:` 是步骤的 `type`，`data:` 是这一步的 JSON，中文不转义。
 
@@ -81,6 +82,16 @@ IMAGE=$(curl -s -F file=@data/sam3_test/images/00008.jpg http://127.0.0.1:8000/i
 SESSION=$(curl -s -X POST http://127.0.0.1:8000/sessions | python -c 'import json, sys; print(json.load(sys.stdin)["session_id"])')
 curl -N http://127.0.0.1:8000/sessions/$SESSION/messages -H 'Content-Type: application/json' -d '{"text": "图里有几架飞机？", "image_ids": ["'$IMAGE'"]}'
 ```
+
+## 网页
+
+后端起来以后，浏览器打开 <http://127.0.0.1:8000/>。页面是 `web/` 下的三个文件，原生 HTML、CSS、JavaScript，不用构建；后端把它们挂在 `/` 上发出去，页面和接口同源，不用配 CORS。网页由 AI（Claude）生成。
+
+- **上传：** 点“图片”或者把图拖进页面，一问最多两张。浏览器先查类型（JPEG、PNG）和大小（20 MB），省一次白传；后端照样再查。
+- **提问：** 回车发送，Shift+回车换行；用输入法选字时按的回车不会发送。
+- **步骤：** 每一问下面列出调了哪个工具、主要参数、结果的一行摘要，完整的参数和结果折叠着。叠加图显示在回答旁边，点任何缩略图，右边换成大图。
+- **刷新：** 会话编号存在浏览器里，刷新后对话还在。正在答的时候刷新，后端照样答完，答完整段出现。后端重启后会话就没了。
+- **出错：** 上一问还没答完（409）、图片不合格、模型服务连不上、后端出错，页面上都用中文说明。
 
 ## 模型服务（GPU 服务器）
 

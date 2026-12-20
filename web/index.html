@@ -1,6 +1,51 @@
 <!doctype html>
+<!-- RSAsk web page, written by Claude (AI) in week 5; the backend serves it at "/". -->
 <html lang="zh-CN">
-<meta charset="utf-8">
-<title>RSAsk 遥问</title>
-<p>网页还在写（第 5 周第 3 步）。接口见 <a href="/docs">/docs</a>。</p>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>RSAsk 遥问</title>
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <header class="bar">
+      <h1>RSAsk <span>遥问</span></h1>
+      <button id="health" class="health" type="button">检查后端…</button>
+      <button id="new-session" type="button">新对话</button>
+    </header>
+    <main class="layout">
+      <section class="chat">
+        <div id="conversation" class="conversation">
+          <p id="empty" class="empty">
+            上传一两张遥感图（JPEG、PNG），用中文提问，比如“图里有几架飞机？”，还可以接着追问。图片也可以直接拖进页面。
+          </p>
+        </div>
+        <form id="composer" class="composer">
+          <p id="notice" class="notice" role="status" hidden></p>
+          <div id="attachments" class="attachments"></div>
+          <div class="row">
+            <label class="attach" title="添加图片：JPEG、PNG，一问最多两张">
+              <input id="file" type="file" accept="image/jpeg,image/png" multiple />
+              图片
+            </label>
+            <textarea
+              id="question"
+              rows="2"
+              maxlength="2000"
+              placeholder="回车发送，Shift+回车换行"
+            ></textarea>
+            <button id="send" type="submit">发送</button>
+          </div>
+        </form>
+      </section>
+      <aside class="viewer">
+        <img id="big" alt="" hidden />
+        <p id="big-caption" class="caption">
+          上传的原图和画出来的叠加图显示在这里；点对话里的缩略图可以切换，点大图在新标签页打开原尺寸
+        </p>
+      </aside>
+    </main>
+    <div id="drop" class="drop" hidden>松开鼠标，上传图片</div>
+  </body>
 </html>
