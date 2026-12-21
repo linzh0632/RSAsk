@@ -19,6 +19,9 @@ from pydantic import AfterValidator, BaseModel, Field
 
 # About a 15 MB image file once base64-encoded; a DIOR image is 100-200 KB.
 MAX_IMAGE_BASE64_CHARS = 20_000_000
+# The largest file whose base64 fits (4 characters for every 3 bytes), so the backend
+# and the tool server can turn a larger one away themselves (week 6).
+MAX_IMAGE_BYTES = MAX_IMAGE_BASE64_CHARS // 4 * 3  # 15,000,000
 # A DIOR image is 800 x 800. SAM 3 returns every mask at full image size, so memory
 # grows with the pixel count; a larger image gets a 400 here, not a GPU out of memory.
 MAX_IMAGE_PIXELS = 4096 * 4096

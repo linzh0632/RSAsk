@@ -38,12 +38,15 @@ from agent.steps import (
     with_images,
 )
 from backend.schemas import AskRequest, Health, ImageInfo, SessionHistory, SessionInfo
-from services.common import MAX_IMAGE_PIXELS  # the model services take no more
+from services.common import (  # the model services take no more
+    MAX_IMAGE_BYTES,
+    MAX_IMAGE_PIXELS,
+)
 from tools.store import NotFound, Store
 
 logger = logging.getLogger(__name__)
 
-MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+FORM_BYTES = 64 * 1024  # the multipart form around the file: boundary and headers
 SUFFIXES = {"JPEG": ".jpg", "PNG": ".png"}  # Pillow's format name -> the stored suffix
 # fastapi.Path, a path parameter; pathlib's Path is for files.
 SessionId = Annotated[str, fastapi.Path(pattern=r"^[0-9a-f]{32}$")]
@@ -76,10 +79,13 @@ def create_app(
 
     app = FastAPI(title="RSAsk backend", lifespan=lifespan)
 
-    @app.post("/images", max_body_size=MAX_UPLOAD_BYTES)
+    @app.post("/images", max_body_size=MAX_IMAGE_BYTES + FORM_BYTES)
     async def upload_image(file: UploadFile) -> ImageInfo:
         """Store a JPEG or PNG image; the same bytes always get the same id."""
         data = await file.read()
+        if len(data) > MAX_IMAGE_BYTES:  # max_body_size counts the form as well
+            message = f"the image is {len(data):,} bytes, over {MAX_IMAGE_BYTES:,}"
+            raise HTTPException(413, message)
         try:
             with Image.open(io.BytesIO(data)) as image:
                 image.verify()  # reads the whole file without decoding the pixels

@@ -6,7 +6,7 @@
 // 4. Restoring after a reload   5. Uploads            6. Page setup
 
 const MAX_IMAGES = 2; // the backend takes at most two image ids per question
-const MAX_BYTES = 20 * 1024 * 1024; // its upload limit; above it the answer is 413
+const MAX_BYTES = 15_000_000; // its upload limit, the model services'; above it, 413
 const IMAGE_TYPES = ["image/jpeg", "image/png"];
 const SESSION_KEY = "rsask.session"; // keeps the session id through a reload
 const POLL_MS = 1000;
@@ -446,7 +446,7 @@ function attach(files) {
       return;
     }
     if (!IMAGE_TYPES.includes(file.type)) notify(`只支持 JPEG 和 PNG：${file.name}`);
-    else if (file.size > MAX_BYTES) notify(`图片超过 20 MB：${file.name}`);
+    else if (file.size > MAX_BYTES) notify(`图片超过 15 MB：${file.name}`);
     else upload(file);
   }
 }
@@ -495,7 +495,7 @@ async function upload(file) {
 
 async function uploadRefusal(response, name) {
   const detail = await detailOf(response);
-  if (response.status === 413) return `图片超过 20 MB：${name}`;
+  if (response.status === 413) return `图片超过 15 MB：${name}`;
   if (response.status === 415) return `只支持 JPEG 和 PNG：${name}`;
   if (response.status === 400) {
     return `读不出这张图，或者像素超过 4096×4096：${name}（${detail}）`;

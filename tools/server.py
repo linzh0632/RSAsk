@@ -25,6 +25,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from pydantic import BaseModel, Field, ValidationError
 
+from services.common import MAX_IMAGE_BYTES
 from services.remotesam.schemas import MAX_TOKENS, GroundRequest, GroundResponse
 from services.sam3.schemas import DetectRequest, DetectResponse
 from tools.categories import (
@@ -205,9 +206,8 @@ def build_server(deps: Deps) -> FastMCP:
             entry = lookup(category)
         except CategoryError as error:  # airports and the like, or unknown Chinese
             raise ToolError(str(error)) from error
-        image = image_path(deps.store, image_id).read_bytes()
         request = DetectRequest(
-            image=base64.b64encode(image).decode("ascii"),
+            image=image_base64(deps.store, image_id),
             prompts=list(entry.prompts),
             threshold=entry.threshold,
             return_masks=True,  # merging, areas and overlays all need the masks
@@ -264,11 +264,9 @@ def build_server(deps: Deps) -> FastMCP:
         matching regions with index, box [x_min, y_min, x_max, y_max] in pixels and
         score, best match first.
         """
-        image = image_path(deps.store, image_id).read_bytes()
-        try:  # the service's own rules, checked here before the image is uploaded
-            request = GroundRequest(
-                image=base64.b64encode(image).decode("ascii"), sentence=description
-            )
+        image = image_base64(deps.store, image_id)  # its size is checked here
+        try:  # the service's rules for the description, checked before uploading
+            request = GroundRequest(image=image, sentence=description)
         except ValidationError as error:
             problems = "; ".join(
                 problem["msg"].removeprefix("Value error, ")
@@ -446,6 +444,24 @@ def image_path(store: Store, image_id: str) -> Path:
         raise ToolError(
             f"{error}; image ids are given in the user's message, such as img_0123456789ab"
         ) from error
+
+
+def image_base64(store: Store, image_id: str) -> str:
+    """A stored image as the model services take it: the file's bytes in base64.
+
+    A larger file would fail the request model's length check, in an error that names
+    neither the image nor its size; ground_object took it for a bad description.
+    """
+    path = image_path(store, image_id)
+    size = path.stat().st_size
+    if size > MAX_IMAGE_BYTES:
+        raise ToolError(
+            f"{image_id} is a {size / 1_000_000:.1f} MB file, over the "
+            f"{MAX_IMAGE_BYTES / 1_000_000:g} MB that the SAM 3 and RemoteSAM services "
+            "take; detect_objects and ground_object cannot use it, and trying again "
+            "will not help"
+        )
+    return base64.b64encode(path.read_bytes()).decode("ascii")
 
 
 def load_result(store: Store, result_id: str) -> dict:

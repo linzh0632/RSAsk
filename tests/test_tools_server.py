@@ -17,6 +17,7 @@ from mcp.shared.memory import create_connected_server_and_client_session
 from PIL import Image
 from pycocotools import mask as mask_utils
 
+from services.common import MAX_IMAGE_BYTES
 from tools.server import Deps, build_server
 from tools.store import Store
 
@@ -303,3 +304,28 @@ async def test_ground_object_wants_a_short_english_sentence(tmp_path):
     assert len(fake.bodies) == 1  # the Chinese description never reached the service
     assert not too_long.isError
     assert "shorten it" in too_long.structuredContent["note"]
+
+
+@pytest.mark.anyio
+async def test_a_file_too_large_for_the_services_is_named_and_not_sent(tmp_path):
+    # Week 6: a 23 MB PNG failed in the request model's length check, and
+    # ground_object called that a bad description.
+    store = Store(tmp_path)
+    image_id = store.add_image(bytes(MAX_IMAGE_BYTES + 1), ".png")
+    sam3, remotesam = FakeSam3(), FakeRemoteSam()
+    async with (
+        fake_client(sam3) as sam3_client,
+        fake_client(remotesam) as remotesam_client,
+        connect(store, sam3_client, remotesam=remotesam_client) as client,
+    ):
+        args = {"image_id": image_id, "category": "飞机"}
+        detected = await client.call_tool("detect_objects", args)
+        args = {"image_id": image_id, "description": "the airplane on the left"}
+        grounded = await client.call_tool("ground_object", args)
+    for result in (detected, grounded):
+        assert result.isError and image_id in text(result)
+        assert "over the 15 MB that the SAM 3 and RemoteSAM services take" in text(
+            result
+        )
+    assert "description" not in text(grounded)
+    assert sam3.bodies == remotesam.bodies == []  # nothing was sent

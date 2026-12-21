@@ -1,5 +1,6 @@
 """The backend with a scripted model and the toy tools: no API key, GPU or tunnel."""
 
+import base64
 import io
 import json
 
@@ -9,6 +10,7 @@ from langchain.messages import AIMessage
 from PIL import Image
 
 from backend.app import create_app
+from services.common import MAX_IMAGE_BASE64_CHARS, MAX_IMAGE_BYTES
 from tests.fakes import call, fake_agent
 from tools.store import Store
 
@@ -76,6 +78,15 @@ def test_uploads_are_checked_by_their_content(make_client, tmp_path):
         assert upload(client, image("GIF")).status_code == 415
         overlay_id, _ = Store(tmp_path).add_overlay(png)
         assert client.get(f"/overlays/{overlay_id}").content == png
+
+
+def test_uploads_stop_at_the_largest_file_the_model_services_take(make_client):
+    # Week 6: 18.5 MB passed the old 20 MiB limit, then the services refused it.
+    assert len(base64.b64encode(bytes(MAX_IMAGE_BYTES))) == MAX_IMAGE_BASE64_CHARS
+    with make_client([]) as client:
+        # At the limit the form around the file is let through: it fails as no image.
+        assert upload(client, bytes(MAX_IMAGE_BYTES)).status_code == 400
+        assert upload(client, bytes(MAX_IMAGE_BYTES + 1)).status_code == 413
 
 
 def test_questions_stream_their_steps_and_stay_in_the_history(make_client):
