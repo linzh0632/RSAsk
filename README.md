@@ -2,7 +2,7 @@
 
 上传遥感影像、用中文自由提问的视觉 Agent。大模型理解问题、调度视觉工具，完成检测、计数、分割、按描述定位和看图问答，并把结果画回图上。
 
-> 状态：2026-11-23 开始开发。现在能在网页上问（见下面“网页”），也能在命令行里问、通过后端的接口问（“在命令行里问”“后端”）。
+> 状态：2026-11-23 开始开发。现在能在网页上问（见下面“网页”），也能在命令行里问、通过后端的接口问（“在命令行里问”“后端”）。在 Earth-Bench 上和原版 Earth-Agent 比过，见“评测”。
 
 ## 首版能力（计划）
 
@@ -22,7 +22,7 @@
 | `backend/` | FastAPI：上传、会话、实时推送每一步 |
 | `web/` | 网页：原生 HTML、CSS、JavaScript，由后端发出去（AI 生成） |
 | `scripts/` | 一键启动、关闭：本机的后端和隧道，加上服务器上的模型服务（AI 生成） |
-| `eval/` | 评测脚本 |
+| `eval/` | 评测脚本：在 Earth-Bench 上跑题、算分（AI 生成） |
 
 `private/` 放个人资料（规划、论文、学习记录），已写进 `.gitignore`，不会上传。
 
@@ -141,7 +141,51 @@ git -C ../RemoteSAM checkout ebb7bc2
 - `weights/remotesam/RemoteSAMv1.pth`：Hugging Face 上 `1e12Leon/RemoteSAM` 的检查点。
 - `weights/bert-base-uncased/`：`google-bert/bert-base-uncased` 的 `config.json`、`vocab.txt`、`tokenizer_config.json`、`model.safetensors`。只用来建 BERT 的结构，权重随后被检查点里的覆盖。
 
+## 评测
+
+在 Earth-Bench（Earth-Agent 论文的评测集）的 RGB 题上和原版 Earth-Agent 比。60 道 RGB 题去掉 14 道变化检测（RSAsk 没有这个工具），剩 46 道选择题。每题开一个新会话，用 RSAsk 自己的系统提示和工具；题目后面加一段答题格式，要求回答最后写 `<Answer>X<Answer>`。评测脚本由 AI（Claude）生成。
+
+**数据**（`data/` 不进 Git，版本都钉死）：先装下载工具 `conda install -n rsask -c conda-forge --override-channels huggingface_hub`。图从 Hugging Face 下：
+
+```bash
+for n in $(seq 189 248); do hf download Sssunset/Earth-Bench --repo-type dataset --revision 49ce6b784c038b63b0817cbfa8211eb053b47e37 --include "question$n/*" --exclude "*.DS_Store" --local-dir data/earth_bench/images; done
+```
+
+题目、两份答案、原版的逐题回答从 Earth-Agent 的仓库下：
+
+```bash
+BASE=https://raw.githubusercontent.com/opendatalab/Earth-Agent/ca1dfaef750654331308a434966d307f1728fd90
+curl -L --create-dirs -o data/earth_bench/question.json $BASE/benchmark/question.json
+curl -L -o data/earth_bench/extracted_tool_calls_GT.json $BASE/extracted_tool_calls_GT.json
+curl -L --create-dirs -o data/earth_bench/deepseek-V3_1_AP/results_summary.json $BASE/evaluate_langchain/deepseek-V3_1_AP/results_summary.json
+curl -L -o data/earth_bench/deepseek-V3_1_AP/results_summary_polished.json $BASE/evaluate_langchain/deepseek-V3_1_AP/results_summary_polished.json
+```
+
+**跑**：模型服务和隧道开着（`python scripts/rsask.py up --no-browser`），在项目根目录：
+
+```bash
+python -m eval.earth_bench --out outputs/eval/run1.jsonl
+```
+
+- 答完一题写一行（JSONL）：回答、抽出的字母、每一步（带距提问的秒数 `t`）、耗时和 token。每次开跑先写一行，记开始时间、提交号，有没有没提交的改动。
+- 断了再跑同一条命令，答过的题跳过。`--only 190,233` 只跑这几题。
+- 模型服务连不上就停下，这题不存；步数超过 50 或 DeepSeek 报错，记 FAIL，照样算进分母。
+- 一遍约 6 分钟。跑三遍，报平均和范围。
+
+**算分**：
+
+```bash
+python -m eval.score outputs/eval/run1.jsonl outputs/eval/run2.jsonl outputs/eval/run3.jsonl
+```
+
+- 按题型打出每一遍对几题、平均和范围，旁边一列是原版。
+- 两边同一套规则：字母照作者的 `evaluate/end_to_end.py` 抽；都读原始回答，不用 GPT-4o 润色；答案用 `question.json` 的，另列两份答案一致的 26 题。
+- `--original` 先打出原版的分数怎么从官方口径（59 题、润色后的回答、`extracted_tool_calls_GT.json` 的答案）一步步变到上面这套口径。
+
+**看每题怎么答的**：`python -m eval.show outputs/eval/run1.jsonl --wrong` 只看答错的，`--only 233` 只看一题。
+
 ## 参考
 
-- Earth-Agent（ICLR 2026）：<https://github.com/opendatalab/Earth-Agent>
+- Earth-Agent（ICLR 2026）：<https://github.com/opendatalab/Earth-Agent>，论文 <https://arxiv.org/abs/2509.23141>
+- Earth-Bench 数据集：<https://huggingface.co/datasets/Sssunset/Earth-Bench>
 - RemoteSAM：<https://github.com/1e12Leon/RemoteSAM>（按描述定位用的模型，版本 `ebb7bc2`）
