@@ -41,6 +41,10 @@ from tools.overlay import draw
 from tools.store import ROOT, NotFound, Store
 
 MAX_RETURNED = 20  # detect_objects lists at most this many; the rest stay in the store
+# uvicorn closes a connection after 5 s idle. Through the tunnel, a request sent on it
+# at 4.9 s arrived after the close and got no answer (RemoteProtocolError, week 6), so
+# the clients drop idle connections well before the services do.
+KEEP_IDLE_SECONDS = 2
 
 # Parameter types carry their descriptions; FastMCP puts them into the JSON Schema
 # that the model sees.
@@ -536,14 +540,25 @@ async def real_deps() -> AsyncIterator[Deps]:
     load_dotenv(ROOT / ".env")
     sam3_url = os.environ.get("RSASK_SAM3_URL", "http://127.0.0.1:8101")
     remotesam_url = os.environ.get("RSASK_REMOTESAM_URL", "http://127.0.0.1:8102")
-    # trust_env=False: on the Mac the system proxy would catch 127.0.0.1 too (week 2, step 5).
     async with (
-        httpx.AsyncClient(base_url=sam3_url, timeout=60, trust_env=False) as sam3,
-        httpx.AsyncClient(
-            base_url=remotesam_url, timeout=60, trust_env=False
-        ) as remotesam,
+        service_client(sam3_url) as sam3,
+        service_client(remotesam_url) as remotesam,
     ):
         yield Deps(Store(), sam3, remotesam, build_vision_model())
+
+
+def service_client(base_url: str) -> httpx.AsyncClient:
+    """An HTTP client for one model service.
+
+    trust_env=False: on the Mac the system proxy would catch 127.0.0.1 too (week 2,
+    step 5).
+    """
+    return httpx.AsyncClient(
+        base_url=base_url,
+        timeout=60,
+        trust_env=False,
+        limits=httpx.Limits(keepalive_expiry=KEEP_IDLE_SECONDS),
+    )
 
 
 async def main() -> None:

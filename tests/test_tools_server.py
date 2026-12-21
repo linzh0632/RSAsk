@@ -5,6 +5,7 @@ These tests check the wiring between the tools: ids passed along, errors the mod
 on. The geometry, the store and the category table have their own tests.
 """
 
+import inspect
 import io
 import json
 from contextlib import asynccontextmanager
@@ -12,13 +13,14 @@ from contextlib import asynccontextmanager
 import httpx
 import numpy as np
 import pytest
+import uvicorn
 from langchain_core.messages import AIMessage
 from mcp.shared.memory import create_connected_server_and_client_session
 from PIL import Image
 from pycocotools import mask as mask_utils
 
 from services.common import MAX_IMAGE_BYTES
-from tools.server import Deps, build_server
+from tools.server import KEEP_IDLE_SECONDS, Deps, build_server
 from tools.store import Store
 
 WIDTH, HEIGHT = 120, 100
@@ -329,3 +331,10 @@ async def test_a_file_too_large_for_the_services_is_named_and_not_sent(tmp_path)
         )
     assert "description" not in text(grounded)
     assert sam3.bodies == remotesam.bodies == []  # nothing was sent
+
+
+def test_service_clients_drop_idle_connections_before_uvicorn_does():
+    # Week 6: with both at 5 s, a request sent at 4.9 s idle crossed the services'
+    # close in the tunnel and got no answer. The margin covers the tunnel's delay.
+    parameters = inspect.signature(uvicorn.Config).parameters
+    assert KEEP_IDLE_SECONDS <= parameters["timeout_keep_alive"].default - 2
