@@ -42,9 +42,13 @@ from tools.store import ROOT, Store
 # The authors' limit. A scene question has up to 12 images; looked at one by one they
 # take 24 steps, more than RSAsk's own 20.
 RECURSION_LIMIT = 50
+# Week 6: answers that had worked out the right number sometimes tagged another
+# option's letter, and one seems to have tagged an image's (the images are A.png,
+# B.png...). Copying the chosen option first ties the letter to it.
 ANSWER_FORMAT = (
-    "This is a multiple-choice question. Work it out with the tools, then end your "
-    "answer with <Answer>X<Answer>, where X is the letter of your choice."
+    "This is a multiple-choice question. Work it out with the tools. End your answer "
+    "with two lines: first the option you chose, copied from the list above with its "
+    "letter; then <Answer>X<Answer>, where X is that option's letter, not an image's."
 )
 # What tools/server.py's post_json says when the SSH tunnel or a service is down.
 UNREACHABLE = "service unreachable"
