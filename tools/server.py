@@ -344,7 +344,7 @@ def build_server(deps: Deps) -> FastMCP:
         ground_object result on the image and save it as a PNG.
 
         Use it when the user wants to see the objects. Returns overlay_id and the file
-        path; give the user the path.
+        path.
         """
         result = load_result(deps.store, result_id)
         chosen = pick(result["instances"], indices)
