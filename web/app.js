@@ -1,6 +1,7 @@
 // RSAsk web page: upload images, ask in Chinese, and watch each step of the answer
-// arrive. Written by Claude (AI) in week 5; the backend's interface is in README
-// ("后端"). Plain JavaScript with no build step: the backend serves this folder at "/".
+// arrive. Written by Claude (AI) in week 5; the backend's interface is in
+// docs/guide.md ("HTTP API"). Plain JavaScript with no build step: the backend serves
+// this folder at "/".
 //
 // 1. Reading the event stream   2. Drawing one step   3. Asking
 // 4. Restoring after a reload   5. Uploads            6. Page setup
@@ -232,8 +233,8 @@ function drawResult(turn, step) {
   }
 }
 
-// The structured result (README, "后端": tool_result's data). A tool that sends none
-// still sends the same JSON as text, which is what the model reads.
+// The structured result (docs/guide.md, "HTTP API": tool_result's data). A tool that
+// sends none still sends the same JSON as text, which is what the model reads.
 function dataOf(step) {
   if (step.data) return step.data;
   try {

@@ -207,7 +207,7 @@ def connect(settings: Settings, services: list[Service]) -> subprocess.Popen | N
         [
             *SSH,
             "-N",
-            *("-o", "ExitOnForwardFailure=yes"),  # a taken port fails at once (README)
+            *("-o", "ExitOnForwardFailure=yes"),  # a taken port fails at once
             *("-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3"),
             *forwards,
             settings.host,
@@ -276,7 +276,7 @@ def up(settings: Settings, browser: bool) -> int:
                 print(f"{service.name}：本机端口 {service.local_port} 被占着{what}：")
                 print(holder(service.local_port))
                 print("VS Code 连着服务器时会自动转发端口：")
-                print("关掉它的 remote.autoForwardPorts（README“模型服务”）。")
+                print("关掉它的 remote.autoForwardPorts（见 docs/guide.zh-CN.md）。")
                 return 1
             else:
                 missing.append(service)

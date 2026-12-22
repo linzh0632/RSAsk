@@ -8,7 +8,7 @@
 #   bash services/ctl.sh status
 #
 # The Mac runs these over ssh: python scripts/rsask.py up, down and status. Settings are
-# environment variables; the defaults match the README:
+# environment variables; the defaults match docs/guide.md:
 #   RSASK_CONDA_DIR      ~/miniforge3, which holds the envs sam3 and remotesam
 #   RSASK_SAM3_GPU       0               RSASK_SAM3_PORT        8101
 #   RSASK_REMOTESAM_GPU  1               RSASK_REMOTESAM_PORT   8102

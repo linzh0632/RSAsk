@@ -4,8 +4,8 @@ sentence describes and split the mask into regions.
 Everything that needs torch or RemoteSAM lives here, so app.py stays a thin HTTP layer:
 it calls RemoteSamPredictor.load() at startup, then predict() for /ground and info()
 for /health. Runs on the GPU server in the remotesam env, with RemoteSAM's repository
-cloned next to RSAsk and one import in its lib/backbone.py moved (see README). To try
-it without the service, from the project root:
+cloned next to RSAsk and one import in its lib/backbone.py moved (docs/guide.md). To
+try it without the service, from the project root:
 
     CUDA_VISIBLE_DEVICES=1 python -m services.remotesam.predictor IMAGE SENTENCE
 
@@ -230,7 +230,7 @@ def import_remotesam(repo: Path):
         if error.name == "mmcv":
             raise RuntimeError(
                 f"{repo / 'lib/backbone.py'} still imports mmcv at the top; "
-                "move that import into init_weights (see README)"
+                "move that import into init_weights (see docs/guide.md)"
             ) from error
         raise
     return segmentation, get_parser
